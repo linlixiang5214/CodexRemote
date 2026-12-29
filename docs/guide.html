@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
+<title>Codex Remote 2 · 使用指南</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#202f2c;background:#f5f7f6;font:15px/1.85 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}main{width:min(790px,96%);margin:32px auto 80px;background:white;border:1px solid #e1e8e5;border-radius:20px;padding:clamp(20px,6vw,60px)}h1{font-size:30px;line-height:1.35;margin:8px 0}h2{font-size:22px;border-top:1px solid #e1e8e5;margin-top:36px;padding-top:25px}h3{font-size:16px}a,small{color:#096a59}nav{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:22px}nav a{font-weight:550;text-decoration:none}strong{font-weight:620}code,pre{font:13px/1.8 ui-monospace,Menlo,monospace;background:#eff4f2;border-radius:5px;padding:2px 5px;overflow-wrap:anywhere}pre{white-space:pre-wrap;padding:16px}ol,ul{padding-left:23px}li{padding:4px 0}aside{padding:13px 18px;background:#eff7f3;border-left:3px solid #167c67;border-radius:3px 9px 9px 3px}td,th{text-align:left;border-bottom:1px solid #e4e9e7;padding:8px 9px}td:first-child{min-width:106px}table{font-size:14px;border-collapse:collapse;width:100%}footer{margin-top:32px;color:#667370;font-size:13px}
+</style>
+</head>
+<body><main>
+<small>CODEX REMOTE　/　MAC　2.1.1</small>
+<h1>从桌面接到手机，再把进展发给团队</h1>
+<p>个人会话由你控制。团队成员可以在已绑定的群里提交需求、查询进度和补充反馈。你确认后 Codex 才会开始处理群需求，群里只会收到你选择分享的文字和任务状态。</p>
+<nav><a href="#install">安装</a><a href="#bind">配对</a><a href="#fs">飞书</a><a href="#wc">企业微信</a><a href="#team">团队群</a><a href="#use">任务与接续</a><a href="#data">数据与排查</a></nav>
+<h2 id="install">先在 Mac 上跑通一个任务</h2>
+<ol>
+<li>适用于 macOS 14 及以上的 Apple 芯片和 Intel Mac。打开镜像，将 <strong>Codex Remote 2.app</strong> 拖到「应用程序」，从安装位置启动。应用会查找 <a href="https://developers.openai.com/codex/cli/">Codex CLI</a> 或 Codex 桌面端附带的命令行工具。如果未检测到，请安装 CLI 后回到「连接」点刷新。</li>
+<li>打开「连接」，已有本机登录会自动检查。也可点「登录 Codex」或「管理登录」，用浏览器登录 ChatGPT、填写自己的 OpenAI API Key，或在文件选择器中选择自己的 <code>auth.json</code>。文件内容只在本机导入，不要粘贴到聊天。可以切回有效的本机登录。</li>
+<li>新凭据先在应用专用目录内验证，通过后生效。切换账号会替换应用专用登录，保留系统 Codex 登录和本机工作台数据。请使用同一人的账号。跨登录目录切换后，旧会话可能无法继续。ChatGPT 检查账号和在线额度接口，新 API Key 检查模型列表。实际可用模型、额度和计费以账号为准。</li>
+<li>点「添加项目」，选择具体的工作文件夹。桌面新任务默认使用<strong>完全控制</strong>。Codex 可以联网、执行命令并读写项目外的文件。文件访问仍受 macOS 系统权限约束。需要限制操作时，在首次发送前选择「只读」或「本轮可写」。本轮可写仅限所选目录，下一轮恢复只读。</li>
+<li>此版本为内部试用版，使用本地临时签名，未经过 Apple 公证。收到别人分享的文件，请核对 SHA-256 和来源。遇到系统拦截请参阅 <a href="https://support.apple.com/zh-cn/102445">Apple 的安装说明</a>，也可以从随附源码自行构建。</li>
+</ol>
+<h2 id="bind">从旧版迁移或首次配对</h2>
+<aside>每人使用自己的 Codex 登录和机器人。旧版正在处理任务时先等它结束。同一个机器人只保留一个长连接客户端。旧版飞书有「登录时启动」的话，切换前记得关闭。</aside>
+<ol>
+<li>在「连接」里选择飞书或企业微信。「Codex 配置」先核验登录，再用一次临时请求根据平台和有无旧配置选择接入步骤，消耗少量账号额度。配置指令不会附带密钥、项目名或聊天内容。若推理不可用，已登录的用户会看到本机向导。直接迁移、扫码或粘贴凭据都可跳过这次推理。</li>
+<li>已有旧版时，选择「一起迁移」一次核对两端，或点某个平台的「直接迁移」。确认后才读取对应的钥匙串条目和原配对。若系统弹出授权，请核对来源和机器人后允许。迁移会跳过旧会话、群和主目录。「一起迁移」默认启用两个私聊的完全控制。如需限制权限，请分别迁移并取消勾选。失败时可单独重试，或选「分别填写」。</li>
+<li>新用户可用飞书扫码创建个人机器人。只在本人手机确认授权。若组织不允许扫码创建，或要配置完整群功能，请参考下方自建应用说明。企微请在管理后台选择智能机器人的 API 长连接模式。可以一次粘贴 ID 和 Secret，用换行或空格分开，或分别填写。</li>
+<li>每个机器人选择 1 至 3 个项目。飞书和企微个人私聊默认启用<strong>完全控制</strong>。项目列表用于选择工作目录，完全控制允许读写目录外的文件和联网。只配对本人账号。需要限制时在「连接 → 设置」关闭「个人私聊完全控制」。团队群仍需审核，已接收的群需求保持只读。请等待平台实际显示「在线」。已迁移并显示「已配对」时不必再发指令。</li>
+<li>在线后点「配对指令」，60 秒内粘贴到自己和机器人的<strong>单聊</strong>，发送并确认显示「已配对」。配对码 10 分钟有效，重新复制会让前一条失效。每个机器人各配对一次。</li>
+</ol>
+<h2 id="fs">飞书自建应用</h2>
+<p>已有飞书个人版 1.5 机器人可沿用原来的个人私聊配置。群功能另需群权限和邀请入群。</p>
+<ol>
+<li>在<a href="https://open.feishu.cn/app">飞书开发者后台</a>创建自建应用，添加机器人。为应用身份开通 <code>im:message.p2p_msg:readonly</code>、<code>im:message:send_as_bot</code>、<code>im:resource</code>、<code>im:message:readonly</code>。最后一项用于按消息下载图片和语音，授权可涉及机器人可见的历史消息。镜像附个人版和团队版的权限 JSON，按需选一个导入。</li>
+<li>可选的机器人悬浮菜单请用「推送事件」。依次设置「会话」为 <code>codex_sessions</code>，「新建」为 <code>codex_new</code>，「设置」为 <code>codex_settings</code>。</li>
+<li>在 Mac 录入 App ID 和 App Secret，保存并保持连接。飞书后台的事件订阅选择长连接，订阅 <code>im.message.receive_v1</code> 和 <code>application.bot.menu_v6</code>。回调配置也选长连接，添加新版 <code>card.action.trigger</code>。</li>
+<li>如需团队协作，开启允许邀请入群并增加 <code>im:message.group_at_msg:readonly</code>。仅在获准的组织和内部群使用，按需设置最小可用范围。创建版本并发布，再进行个人配对。没有群权限的账号可继续使用私聊。</li>
+</ol>
+<h2 id="wc">企业微信智能机器人</h2>
+<p>在企微工作台或管理后台创建智能机器人，选择 <strong>API 模式 → 长连接</strong>，将 Bot ID 和 Secret 填到 Mac。请使用智能机器人的凭证，群 Webhook 地址不能用于此处。启用群协作时，在组织允许的范围内开放给目标群，邀请机器人入群。</p>
+<p>企微支持文字、平台传回的语音转写和按编号取件。长任务会先结束实时显示，完成后尝试主动发送。若企微限制推送，请发「结果 2」或打开桌面查看。群分享显示未确认时先核对群聊，避免重复发送。</p>
+<h2 id="team">团队从群聊提交，桌面审核</h2>
+<ol>
+<li>个人配对完成后，进入「连接 → 绑定群」，选择机器人并填写方便辨认的群备注。</li>
+<li>本人在目标群 @机器人，再粘贴并发送复制的 <code>/team</code> 指令。比对群回执里的尾号，在「连接」点击「确认绑定」。群里无需公开任何密钥或个人配对指令。</li>
+<li>群成员 @机器人 后使用下表中的消息。每个群有自己的看板。例子里的 8 请替换为收到的编号。</li>
+</ol>
+<table><tr><th>群里发送</th><th>结果</th></tr>
+<tr><td>提交 整理验收清单</td><td>进入桌面「团队」待处理列表，返回编号。</td></tr>
+<tr><td>进度 8</td><td>显示此群任务的简短标题与状态。</td></tr>
+<tr><td>反馈 8 加上弱网</td><td>把意见追加到这项群需求，不会自动续跑。</td></tr>
+<tr><td>看板</td><td>查看本群最近 8 项。</td></tr></table>
+<p>负责人在「团队」选择待处理项，点「确认需求」，核对内容、删去敏感信息、选项目后点「开始执行」。完成后点「回复群聊」，核对接收群并编辑内容，最后确认发送。若只需答复，也可以直接回复而不执行。需要停止接收时，在「连接」解除群绑定。</p>
+<h2 id="use">手机和桌面如何接续</h2>
+<ul>
+<li>「新建任务」默认只在桌面。已配对的机器人有对应项目授权时，可以在输入框下方选择回复到该私聊。桌面回复对应机器人会话时，也会把本轮结果发回原私聊。</li>
+<li>手机私聊直接发文字会继续当前会话。企微也采用持续会话，如需独立任务请发 <code>/new 1 任务内容</code>。飞书保留原生话题、进度卡片、图片和语音。</li>
+<li>已完成的任务可以点击右上角手机图标，选择另一端已配对且授权相同项目、权限模式一致的私聊。确认后复制 Codex 上下文，新会话成为目标端的默认会话。两边后续对话独立保存，磁盘文件共用。原会话不会被删除。</li>
+<li>终端图标可在 Mac 上打开同一 Codex 会话。终端内主动执行的内容不会自动发到聊天里。不要在两个窗口同时修改同一目录。</li>
+</ul>
+<pre>项目                 查看已授权项目
+/new 1 检查接口变更    在项目 1 发起新任务
+会话                 查看当前项目下的会话
+/use 2               切换到会话 2
+#2 补充一条要求       继续会话 2
+状态 2               查看进度
+取消 2               停止当前轮，已写入的文件不会回滚
+结果 2               取回最近成功的回复
+/write 2 修改说明     受限模式下申请本轮写入，3 分钟内确认
+/file 2 说明.txt      取回项目 RemoteExports 中的指定文件</pre>
+<p>飞书普通话语音在 Mac 本机识别，需 macOS 26 及听写资源，最长 2 分钟、最大 8 MB。企微语音使用平台返回的文字。识别后按普通任务自动执行，请留意误识别。取件只接受指定目录顶层的普通文件，包括常用图片、文本、PDF 和视频，最高 20 MB，另受所在平台限制。</p>
+<h2 id="data">数据与排查</h2>
+<p>Mac 需要保持运行、联网且唤醒。关闭窗口会保留菜单栏服务。完全退出会停止当前任务，重启不会自动重跑。全局最多同时执行 3 项任务，写入任务对重叠目录互斥。单轮默认 45 分钟后请求停止。网络恢复后先查状态，再决定是否重发。</p>
+<p>Codex 使用本机登录账号和额度。消息、任务和所需上下文会经过相应平台及 Codex 服务。导入和新增的登录在应用专用 profiles 目录中以 Codex 凭据文件保存，限当前用户访问。请像保管密码一样保护和备份这些文件。应用在本机用户数据目录下保存 SQLite 记录，含任务内容、答复、群反馈和项目路径。机器人 Secret 由 macOS 钥匙串支持的 Electron safeStorage 加密。解除配对后旧数据文件仍保留。只读模式不保证所有项目外文件不可读。</p>
+<p>分享时只转发原始 DMG 和校验值。不要转发应用数据、钥匙串、个人配对指令、终端记录或工作目录。连接不正常时先检查旧客户端是否仍在运行、事件与回调是否已发布、权限和账号是否对应。</p>
+<footer>技术参考　<a href="https://github.com/WecomTeam/aibot-node-sdk">企微官方 SDK</a>　<a href="https://open.feishu.cn/document/server-docs/im-v1/message/intro">飞书消息 API</a>　<a href="https://github.com/chenhg5/cc-connect/blob/main/docs/feishu.md">飞书权限配置</a></footer>
+</main></body></html>

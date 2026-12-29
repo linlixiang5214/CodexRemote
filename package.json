@@ -1,0 +1,42 @@
+{
+  "name": "codex-remote",
+  "version": "2.1.1",
+  "description": "Codex Remote · 桌面与消息任务中心",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json && node tools/build.ts",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "smoke": "npm run build && node tests/live.mjs",
+    "package": "bash tools/package.sh",
+    "dev": "npm run build && electron ."
+  },
+  "type": "module",
+  "dependencies": {
+    "@larksuiteoapi/node-sdk": "1.78.0",
+    "@wecom/aibot-node-sdk": "1.0.7",
+    "qrcode": "1.5.4",
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "@types/node": "24.19.5",
+    "@types/qrcode": "1.5.6",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@types/ws": "8.18.2",
+    "electron": "45.8.2",
+    "esbuild": "0.28.2",
+    "lucide-react": "1.96.0",
+    "playwright-core": "1.66.1",
+    "prettier": "3.10.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
+    "typescript": "7.1.2"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "main": "dist/main.js"
+}

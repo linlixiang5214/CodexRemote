@@ -1,0 +1,5 @@
+{
+  "extends":"./tsconfig.json",
+  "compilerOptions":{"module":"ESNext","moduleResolution":"bundler","rootDir":".","jsx":"react-jsx","noEmit":true,"allowImportingTsExtensions":true},
+  "include":["ui/*.tsx","ui/*.ts"]
+}

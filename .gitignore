@@ -1,0 +1,28 @@
+node_modules/
+dist/
+build/
+*.zip
+*.dmg
+*.app/
+.DS_Store
+
+# 本地凭据与签名文件
+.env*
+.npmrc
+.codex/
+auth.json
+active-profile
+profiles/
+*.key
+*.pem
+*.p12
+*.pfx
+
+# 桌面客户端和旧版机器人的本地数据
+settings.json
+state.json
+/workspace/
+*.sqlite*
+*.db
+*.db-*
+*.log
