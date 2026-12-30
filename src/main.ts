@@ -2,6 +2,7 @@ import {
   app,
   BrowserWindow,
   Menu,
+  powerMonitor,
   Tray,
   clipboard,
   dialog,
@@ -11,7 +12,7 @@ import {
   session,
   shell
 } from 'electron'
-import { existsSync, writeFileSync, accessSync, constants, realpathSync } from 'node:fs'
+import { readFileSync, existsSync, writeFileSync, accessSync, constants, realpathSync } from 'node:fs'
 import { dirname, join, delimiter } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawn } from 'node:child_process'
@@ -25,6 +26,8 @@ import { Notice } from './coordination.js'
 import { names, platforms, type Action, type IM } from './types.js'
 import { checkProject, type Task } from './store.js'
 process.umask(0o077)
+// Text-only workspace. Keep Chromium from retaining Metal surfaces between window opens.
+app.disableHardwareAcceleration()
 const here = dirname(fileURLToPath(import.meta.url))
 const home = homedir()
 process.env.PATH = [
@@ -79,7 +82,7 @@ function changed() {
   if (refresh || leaving) return
   refresh = setTimeout(() => {
     refresh = undefined
-    if (!win?.isDestroyed()) win?.webContents.send('changed')
+    if (win && !win.isDestroyed() && win.isVisible()) win.webContents.send('changed')
     if (tray) tray.setToolTip('Codex Remote · ' + (hub?.pool.size || 0) + ' 项运行中')
   }, 100)
 }
@@ -217,7 +220,24 @@ function finishSetup(im: IM, paths: string[], credentials: { app: string; secret
   return { note: paired ? '已迁移私聊配对，正在连接。' : '已保存。在线后点击「配对指令」，发给机器人私聊。' }
 }
 const quote = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'"
-function terminal(t: Task) {
+// The .command process execs Codex, retaining its PID. Don't recycle a live terminal's server.
+const terminals = new Map<string, number>()
+let terminalSeq = 0
+function attached(file: string) {
+  const started = terminals.get(file)
+  if (!started) return false
+  if (Date.now() - started < 15000) return true
+  try {
+    const pid = Number(readFileSync(file + '.pid', 'utf8'))
+    if (Number.isSafeInteger(pid) && pid > 1) {
+      process.kill(pid, 0)
+      return true
+    }
+  } catch {}
+  terminals.delete(file)
+  return false
+}
+function terminal(t: Task, automatic = false) {
   const socket = engine.endpoint,
     bin = locate()
   if (
@@ -229,12 +249,15 @@ function terminal(t: Task) {
     !/^[\w-]{1,96}$/.test(t.thread)
   )
     throw new Notice('请检查终端和 Codex。')
-  const file = join(dirname(socket), 'Codex-' + t.thread + '.command')
+  const prefix = join(dirname(socket), 'Codex-' + t.thread + '.')
+  if (automatic && [...terminals.keys()].some((file) => file.startsWith(prefix) && attached(file))) return
+  const file = prefix + ++terminalSeq + '.command'
   writeFileSync(
     file,
     [
       '#!/bin/zsh -f',
       'umask 077',
+      'print -r -- $$ > ' + quote(file + '.pid'),
       'export PATH=' + quote(process.env.PATH!),
       'cd -- ' + quote(t.project) + ' || exit 1',
       'exec ' + quote(bin) + ' --remote ' + quote('unix://' + socket) + ' resume ' + quote(t.thread),
@@ -242,10 +265,16 @@ function terminal(t: Task) {
     ].join('\n'),
     { mode: 0o700 }
   )
+  terminals.set(file, Date.now())
   const proc = spawn('/usr/bin/open', ['-a', 'Terminal', file], { stdio: 'ignore' })
-  proc.once('error', () => {
+  const failed = () => {
+    terminals.delete(file)
     hub.error = '无法打开系统终端。'
     changed()
+  }
+  proc.once('error', failed)
+  proc.once('exit', (code) => {
+    if (code !== 0) failed()
   })
 }
 function protect(plain: string) {
@@ -261,10 +290,11 @@ async function copy(s: string) {
   }, 60000).unref()
 }
 function show() {
-  if (win) {
-    win.show()
-    win.focus()
-  }
+  if (leaving || !hub) return
+  if (!win || win.isDestroyed()) return createWindow()
+  win.show()
+  changed()
+  win.focus()
 }
 async function confirm(title: string, detail: string, button: string) {
   const r = await dialog.showMessageBox(win, {
@@ -324,7 +354,9 @@ async function command(a: Action) {
     }
     if (a.op === 'portal') {
       await shell.openExternal(
-        a.im === 'feishu' ? 'https://open.feishu.cn/app' : 'https://work.weixin.qq.com/wework_admin/frame#apps'
+        a.im === 'feishu'
+          ? 'https://open.feishu.cn/app'
+          : 'https://work.weixin.qq.com/wework_admin/frame#apps'
       )
       return {}
     }
@@ -438,42 +470,7 @@ async function command(a: Action) {
     return { error: e instanceof Notice ? e.message : '未完成操作，请检查连接、项目目录和 Codex 登录。' }
   }
 }
-function start() {
-  session.defaultSession.setPermissionRequestHandler((_w, _permission, cb) => cb(false))
-  session.defaultSession.setPermissionCheckHandler(() => false)
-  const root = join(app.getPath('userData'), 'workspace')
-  login = new Login(app.getPath('userData'), (dir) => new RPC(locate(), root, dir))
-  engine = new RPC(locate() || 'codex', root, login.path)
-  hub = new Hub({
-    requireLogin: true,
-    root,
-    engine,
-    encrypt: protect,
-    decrypt: (cipher) => safeStorage.decryptString(Buffer.from(cipher, 'base64')),
-    openTerminal: terminal,
-    copy,
-    changed
-  })
-  hub.startup = app.getLoginItemSettings().openAtLogin
-  const serve = (name: string, fn: (arg: any) => unknown) =>
-    ipcMain.handle(name, (event, arg) => {
-      if (
-        event.sender !== win.webContents ||
-        event.senderFrame !== win.webContents.mainFrame ||
-        event.senderFrame.url !== page
-      )
-        throw new Error('Unknown frame')
-      return fn(arg)
-    })
-  serve('snapshot', () => ({ ...hub.snapshot(), auth, previous: available(legacyRoot) }))
-  serve('history', (key) => {
-    try {
-      return hub.history(key)
-    } catch {
-      return { history: [], progress: [], answer: '' }
-    }
-  })
-  serve('perform', command)
+function createWindow() {
   win = new BrowserWindow({
     width: 1140,
     height: 750,
@@ -496,13 +493,64 @@ function start() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.once('ready-to-show', show)
-  win.on('close', (e) => {
-    if (!leaving) {
-      e.preventDefault()
-      win.hide()
-    }
+  // The renderer vetoes destruction for drafts and open dialogs.
+  win.webContents.on('will-prevent-unload', (e) => {
+    if (leaving) e.preventDefault()
+    else win.hide()
   })
   void win.loadURL(page)
+}
+let idleSince = 0
+function maintain() {
+  if (leaving || changing) return
+  if (!engine.endpoint || hub.busy || [...terminals.keys()].some(attached)) idleSince = 0
+  else if (!idleSince) idleSince = Date.now()
+  else if (Date.now() - Math.max(idleSince, engine.lastUsed) >= 180000) {
+    idleSince = 0
+    engine.releaseIdle()
+  }
+}
+function start() {
+  session.defaultSession.setPermissionRequestHandler((_w, _permission, cb) => cb(false))
+  session.defaultSession.setPermissionCheckHandler(() => false)
+  const root = join(app.getPath('userData'), 'workspace')
+  login = new Login(app.getPath('userData'), (dir) => new RPC(locate(), root, dir))
+  engine = new RPC(locate() || 'codex', root, login.path)
+  hub = new Hub({
+    requireLogin: true,
+    root,
+    engine,
+    encrypt: protect,
+    decrypt: (cipher) => safeStorage.decryptString(Buffer.from(cipher, 'base64')),
+    openTerminal: terminal,
+    copy,
+    changed
+  })
+  engine.on('disconnected', () => {
+    terminals.clear()
+    idleSince = 0
+  })
+  hub.startup = app.getLoginItemSettings().openAtLogin
+  const serve = (name: string, fn: (arg: any) => unknown) =>
+    ipcMain.handle(name, (event, arg) => {
+      if (
+        event.sender !== win.webContents ||
+        event.senderFrame !== win.webContents.mainFrame ||
+        event.senderFrame.url !== page
+      )
+        throw new Error('Unknown frame')
+      return fn(arg)
+    })
+  serve('snapshot', () => ({ ...hub.snapshot(), auth, previous: available(legacyRoot) }))
+  serve('history', ({ key, limit }) => {
+    try {
+      return hub.history(key, limit)
+    } catch {
+      return { history: [], progress: [], answer: '' }
+    }
+  })
+  serve('perform', command)
+  createWindow()
   const image = nativeImage.createFromPath(join(here, 'tray.png')).resize({ width: 18, height: 18 })
   image.setTemplateImage(true)
   tray = new Tray(image)
@@ -512,9 +560,12 @@ function start() {
       { label: '退出 Codex Remote', click: () => app.quit() }
     ])
   )
+  app.on('window-all-closed', () => {}) // The menu bar, bots and scheduler stay available.
+  setInterval(maintain, 15000).unref()
+  powerMonitor.on('resume', maintain)
   app.on('activate', show)
   app.on('second-instance', show)
-  void check()
+  void check().then(maintain)
 }
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
@@ -523,7 +574,7 @@ else {
     if (
       !leaving &&
       hub?.pool.size &&
-      dialog.showMessageBoxSync(win, {
+      dialog.showMessageBoxSync({
         message: '仍有任务在执行，确定停止并退出？',
         buttons: ['继续运行', '停止并退出'],
         cancelId: 0

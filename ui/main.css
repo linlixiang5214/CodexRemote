@@ -1383,3 +1383,9 @@ dialog textarea {
 .qr-panel .access-help {
   margin-left: 0;
 }
+.earlier {
+  display: flex;
+  margin: 0 auto 18px;
+  font-size: 13px;
+  padding: 6px 10px;
+}

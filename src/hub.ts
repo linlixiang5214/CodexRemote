@@ -321,10 +321,13 @@ export class Hub {
       error: this.error
     }
   }
-  history(key: string): Conversation {
+  history(key: string, limit = 60): Conversation {
     const { s, t } = this.find(key)
+    const count = Number.isInteger(limit) ? Math.max(1, Math.min(limit, 60)) : 60
+    const history = s.db.history(t.id, count + 1)
     return {
-      history: s.db.history(t.id),
+      earlier: count < 60 && history.length > count,
+      history: history.slice(-count),
       progress: s.b.active.get(t.id)?.progress.lines(false) || [],
       answer: s.db.latest(t.id)
     }

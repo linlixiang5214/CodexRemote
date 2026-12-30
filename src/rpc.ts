@@ -65,6 +65,7 @@ export class RPC extends EventEmitter implements Engine {
   private socket?: WebSocket
   endpoint?: string
   private seq = 0
+  lastUsed = 0
   private pending = new Map<
     number,
     { resolve: (v: Frame) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
@@ -76,15 +77,22 @@ export class RPC extends EventEmitter implements Engine {
   ) {
     super()
   }
+  releaseIdle() {
+    if (!this.endpoint || this.pending.size) return
+    this.reset()
+  }
   useProfile(path: string, executable = this.executable) {
+    this.profile = path
     this.executable = executable
+    this.reset()
+  }
+  private reset() {
     this.close()
     this.init = undefined
     this.socket?.terminate()
     this.socket = undefined
     this.child = undefined
     this.endpoint = undefined
-    this.profile = path
     for (const p of this.pending.values()) {
       clearTimeout(p.timer)
       p.reject(new Error('Codex login changed'))
@@ -230,6 +238,7 @@ export class RPC extends EventEmitter implements Engine {
     this.endpoint = path
   }
   async call(method: string, params: Frame) {
+    this.lastUsed = Date.now()
     if (!this.init)
       this.init = this.start().catch((e) => {
         this.close()

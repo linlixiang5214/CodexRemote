@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomBytes } from 'node:crypto'
-import { WSClient } from '@wecom/aibot-node-sdk'
+import { createRequire } from 'node:module'
+import type { WSClient } from '@wecom/aibot-node-sdk'
 import { validId, type GroupHandler, type Platform } from './platform.js'
 import type { Button, Event, Panel } from './bridge.js'
 import type { Frame } from './rpc.js'
@@ -76,7 +77,8 @@ export function format(text: string, buttons?: Button[], panel?: Panel) {
   } else rows.push(...panel.projects.map((b) => b.label + ' ' + b.cmd), panel.note)
   return rows.filter(Boolean).join('\n')
 }
-const running = (p?: Panel) => p?.kind === 'task' && ['运行中', '转写中', '压缩中', '停止中'].includes(p.state)
+const running = (p?: Panel) =>
+  p?.kind === 'task' && ['运行中', '转写中', '压缩中', '停止中'].includes(p.state)
 export class WeCom implements Platform {
   readonly plain = true
   private client: WSClient
@@ -88,6 +90,9 @@ export class WeCom implements Platform {
     private status: (s: string) => void,
     client?: WSClient
   ) {
+    const { WSClient } = createRequire(import.meta.url)(
+      '@wecom/aibot-node-sdk'
+    ) as typeof import('@wecom/aibot-node-sdk')
     this.client = client || new WSClient({ botId: id, secret, logger })
   }
   async connect(receive: (e: Event) => void, group?: GroupHandler) {

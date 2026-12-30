@@ -57,7 +57,7 @@ export type Snapshot = {
   error: string
   startup: boolean
 }
-export type Conversation = { history: Entry[]; progress: string[]; answer: string }
+export type Conversation = { earlier?: boolean; history: Entry[]; progress: string[]; answer: string }
 export type Action =
   | { op: 'folder' | 'check' | 'guide' }
   | { op: 'startup'; value: boolean }
@@ -91,7 +91,7 @@ export type Action =
   | { op: 'resolve'; ticket: number; room: number }
 export interface DesktopAPI {
   snapshot(): Promise<Snapshot>
-  history(key: string): Promise<Conversation>
+  history(key: string, limit?: number): Promise<Conversation>
   perform(request: Action): Promise<{
     key?: string
     note?: string

@@ -429,3 +429,16 @@ test('team requests and follow-ups remain read-only with both private channels f
   assert.equal(engine.calls.at(-1).p.sandboxPolicy.type, 'readOnly')
   engine.finish(b.active.get(1))
 })
+
+test('long histories initially transfer only a page and can be expanded', async (t) => {
+  const { hub, project } = await fixture(t)
+  const db = hub.slots.get('desktop').db
+  const task = db.add(project, 'history')
+  for (let i = 0; i < 32; i++) db.entry(task.id, 'user', 'desktop', String(i))
+  const small = hub.history('desktop:' + task.id, 12)
+  assert.equal(small.earlier, true)
+  assert.equal(small.history.length, 12)
+  assert.equal(small.history[0].body, '20')
+  assert.equal(hub.history('desktop:' + task.id, 36).history.length, 32)
+  assert.equal(hub.history('desktop:' + task.id, 36).earlier, false)
+})

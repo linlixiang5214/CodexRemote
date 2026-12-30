@@ -1,5 +1,6 @@
 import { validId, type GroupHandler, type GroupEvent } from './platform.js'
-import * as Lark from '@larksuiteoapi/node-sdk'
+import { createRequire } from 'node:module'
+import type * as Lark from '@larksuiteoapi/node-sdk'
 import { homedir } from 'node:os'
 import { effortLabel } from './models.js'
 import { randomUUID } from 'node:crypto'
@@ -173,14 +174,20 @@ export function renderCard(text: string, buttons: Button[], panel?: Panel) {
       elements: [item]
     }))
   })
-  const note = (s: string) => ({ tag: 'div', text: { ...plain(s), text_size: 'notation', text_color: 'grey' } })
+  const note = (s: string) => ({
+    tag: 'div',
+    text: { ...plain(s), text_size: 'notation', text_color: 'grey' }
+  })
   const div = (s: string) => ({ tag: 'div', text: plain(s) })
   const elements: Frame[] = []
   const selector = (m: Panel['menus'][number], placeholder: string) => ({
     tag: 'select_static',
     placeholder: plain(placeholder),
     width: 'fill',
-    options: m.choices.map((c) => ({ text: plain((c.id === m.selected ? '✓ ' : '') + c.label), value: c.id })),
+    options: m.choices.map((c) => ({
+      text: plain((c.id === m.selected ? '✓ ' : '') + c.label),
+      value: c.id
+    })),
     behaviors: callback(m.cmd)
   })
   if (panel.kind === 'directory' || panel.kind === 'new' || panel.kind === 'settings') {
@@ -214,8 +221,14 @@ export function renderCard(text: string, buttons: Button[], panel?: Panel) {
     if (buttons.length) elements.push(row([note(panel.note), button(buttons[0])], [3, 1]))
     if (!elements.length) elements.push(note(panel.note || title))
   }
-  return { schema: '2.0', config, body: { vertical_spacing: '8px', padding: '12px 12px 12px 12px', elements } }
+  return {
+    schema: '2.0',
+    config,
+    body: { vertical_spacing: '8px', padding: '12px 12px 12px 12px', elements }
+  }
 }
+const sdk = () =>
+  createRequire(import.meta.url)('@larksuiteoapi/node-sdk') as typeof import('@larksuiteoapi/node-sdk')
 export class Feishu implements Transport {
   readonly topics = true
   private client: Lark.Client
@@ -225,6 +238,7 @@ export class Feishu implements Transport {
     secret: string,
     status: (s: string) => void
   ) {
+    const Lark = sdk()
     const opts = {
       appId: app,
       appSecret: secret,
@@ -247,6 +261,7 @@ export class Feishu implements Transport {
     await this.post(chat, 'text', { text })
   }
   async connect(receive: (e: Event) => void, group?: GroupHandler) {
+    const Lark = sdk()
     const dispatcher = new Lark.EventDispatcher({ logger }).register({
       'application.bot.menu_v6': (data: Frame) => {
         const e = parseMenu(data, this.app)

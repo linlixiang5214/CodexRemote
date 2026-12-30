@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { DesktopAPI } from './types.js'
 const api: DesktopAPI = {
   snapshot: () => ipcRenderer.invoke('snapshot'),
-  history: (key) => ipcRenderer.invoke('history', key),
+  history: (key, limit) => ipcRenderer.invoke('history', { key, limit }),
   perform: (a) => ipcRenderer.invoke('perform', a),
   watch: (cb) => {
     const refresh = () => cb()

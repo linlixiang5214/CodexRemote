@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo, Fragment, type ReactNode } from 'react'
+import { memo, useEffect, useRef, useState, useMemo, Fragment, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -188,7 +188,7 @@ function Projects({
     </Pick>
   )
 }
-function Answer({ body }: { body: string }) {
+const Answer = memo(function Answer({ body }: { body: string }) {
   return (
     <div className="answer">
       <Markdown
@@ -204,7 +204,7 @@ function Answer({ body }: { body: string }) {
       </Markdown>
     </div>
   )
-}
+})
 function Filter({ value, change }: { value: string; change: (v: string) => void }) {
   return (
     <label className="filter" title="按来源筛选">
@@ -278,22 +278,25 @@ export function App({ api, demo = false }: { api: DesktopAPI; demo?: boolean }) 
   )
   const row = fresh ? undefined : rows.find((r) => r.key === current) || rows[0]
   const ticket = state?.tickets.find((t) => t.id === chosen) || state?.tickets[0]
-  const activeKey = row?.key
+  const activeKey = tab === '任务' ? row?.key : undefined
+  const [pageSize, resizeHistory] = useState(12)
+  const revision = row?.live ? state : row?.updated
   useEffect(() => {
     if (activeKey && current !== activeKey) select(activeKey)
   }, [activeKey, current])
   useEffect(() => {
     let valid = true
     if (activeKey)
-      void api.history(activeKey).then((v) => {
+      void api.history(activeKey, pageSize).then((v) => {
         if (valid) update(v)
       })
     else update(empty)
     return () => {
       valid = false
     }
-  }, [api, activeKey, state])
+  }, [api, activeKey, revision, pageSize])
   useEffect(() => {
+    resizeHistory(12)
     update(empty)
   }, [activeKey])
   function showTask(key: string) {
@@ -556,6 +559,7 @@ export function App({ api, demo = false }: { api: DesktopAPI; demo?: boolean }) 
                 key={row.key}
                 row={row}
                 c={conversation}
+                earlier={() => resizeHistory((n) => Math.min(60, n + 12))}
                 busy={busy}
                 perform={perform}
                 team={linked ? roomName(linked.room) : ''}
@@ -896,6 +900,7 @@ function Composer({ row, channels = [], paths, initial, busy, perform }: Compose
   )
 }
 function Thread({
+  earlier,
   row,
   c,
   busy,
@@ -904,6 +909,7 @@ function Thread({
   handoff,
   team
 }: {
+  earlier: () => void
   row: Row
   c: Conversation
   busy: boolean
@@ -958,6 +964,11 @@ function Thread({
         }}
         className="scroll stream"
       >
+        {c.earlier && (
+          <button className="earlier subtle" onClick={earlier}>
+            加载更早的消息
+          </button>
+        )}
         {c.history.map((e) => (
           <article key={e.id} className={'entry ' + e.role}>
             {e.role === 'notice' ? (

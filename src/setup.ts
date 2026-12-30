@@ -1,4 +1,3 @@
-import QRCode from 'qrcode'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { Notice } from './coordination.js'
@@ -59,7 +58,10 @@ export async function plan(rpc: Engine, root: string, im: IM, previous: boolean)
       effort: 'low',
       outputSchema: {
         type: 'object',
-        properties: { route: { type: 'string', enum: ['migrate', 'scan', 'paste'] }, tip: { type: 'string' } },
+        properties: {
+          route: { type: 'string', enum: ['migrate', 'scan', 'paste'] },
+          tip: { type: 'string' }
+        },
         required: ['route', 'tip'],
         additionalProperties: false
       }
@@ -154,7 +156,7 @@ export class FeishuRegistration {
     this.expires = this.now() + Math.min(900, Number(r.expire_in || r.expires_in) || 300) * 1000
     this.next = this.now() + this.interval
     return {
-      image: await QRCode.toDataURL(url.href, { width: 304, margin: 3 }),
+      image: await (await import('qrcode')).default.toDataURL(url.href, { width: 304, margin: 3 }),
       expires: this.expires,
       wait: this.interval
     }
@@ -165,7 +167,8 @@ export class FeishuRegistration {
     this.polling = true
     try {
       const r = await this.post({ action: 'poll', device_code: this.code })
-      if (this.controller.signal.aborted || this.now() >= this.expires) throw new Notice('授权已过期，请重试。')
+      if (this.controller.signal.aborted || this.now() >= this.expires)
+        throw new Notice('授权已过期，请重试。')
       if (r.user_info?.tenant_brand?.toLowerCase() === 'lark') throw new Notice('请使用国内飞书账号扫码。')
       if (typeof r.client_id === 'string' && typeof r.client_secret === 'string' && !r.error) {
         this.code = ''

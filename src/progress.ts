@@ -81,7 +81,8 @@ export class Progress {
     }
     if (method === 'item/agentMessage/delta') {
       if (p.itemId !== this.message || !this.message || typeof p.delta !== 'string') return false
-      this.draft += p.delta
+      if (this.draft.length >= 1600) return false
+      this.draft += p.delta.slice(0, 1600 - this.draft.length)
       // Present only public message text up to complete punctuation boundaries.
       const end = Math.max(...['。', '！', '？', '\n', '. '].map((c) => this.draft.lastIndexOf(c)))
       if (end < 0) return false
