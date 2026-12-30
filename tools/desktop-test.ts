@@ -66,15 +66,57 @@ try {
   assert.equal(status[2], 0)
   assert.equal(status[3], 'undefined')
   console.log('PASS desktop · fresh install, select project, settings, private renderer', status)
+  await page.getByLabel('任务内容').fill('保留草稿')
+  const close = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+  const show = () =>
+    app.evaluate(({ app }) => {
+      app.emit('activate')
+    })
+  await close()
+  await app.evaluate(async ({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0]
+    if (win.isVisible())
+      await new Promise<void>((resolve, reject) => {
+        const t = setTimeout(() => reject(Error('window was not hidden')), 3000)
+        win.once('hide', () => {
+          clearTimeout(t)
+          resolve()
+        })
+      })
+  })
+  await show()
+  assert.equal(await page.getByLabel('任务内容').inputValue(), '保留草稿')
+  await page.getByLabel('任务内容').fill('')
+  await page.locator('nav').getByText('每日汇报').click()
+  assert(await page.getByText('保存并启用').isDisabled())
+  assert(await page.getByText('仅在桌面试跑').isEnabled())
+  await page.getByText('管理连接').click()
+  const toggle = page.getByLabel('任务开始时显示终端')
+  assert.equal(await toggle.isChecked(), false)
+  await toggle.click()
+  await page.locator('button[aria-label="任务开始时显示终端"][aria-checked="true"]').waitFor()
   if (process.env.TEST_CODEX === '1') {
+    await toggle.click()
+    await page.locator('nav').getByText('任务', { exact: true }).click()
     await page.getByLabel('任务内容').fill('请只回复 DESKTOP_OK。不要调用工具。')
     await page.getByLabel('发送', { exact: true }).click()
-    await page.locator('.answer').getByText('DESKTOP_OK', { exact: true }).first().waitFor({ timeout: 100000 })
+    await page
+      .locator('.answer')
+      .getByText('DESKTOP_OK', { exact: true })
+      .first()
+      .waitFor({ timeout: 100000 })
     const row = await page.evaluate(async () => (await (window as any).remote.snapshot()).rows[0])
     assert.equal(row.full, true)
     assert.equal(row.team, false)
     console.log('PASS real desktop task with default full access')
   }
+  await Promise.all([page.waitForEvent('close'), close()])
+  assert.equal(app.windows().length, 0)
+  await show()
+  const reopened = await app.firstWindow({ timeout: 8000 })
+  await reopened.locator('nav').getByText('连接').click({ timeout: 5000 })
+  assert.equal(await reopened.getByLabel('任务开始时显示终端').isChecked(), process.env.TEST_CODEX !== '1')
+  console.log('PASS terminal persistence, draft protection, renderer release and recreation')
 } finally {
   await app.close()
   rmSync(root, { recursive: true, force: true })

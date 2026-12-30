@@ -77,7 +77,13 @@ async function fixture(t, defaults = false) {
   }
   const hub = new Hub(host)
   hub.addFolder(project)
-  const event = (im, text, chat = 'user', user = 'user') => ({ id: 'in' + ++seq, tenant: im, user, chat, text })
+  const event = (im, text, chat = 'user', user = 'user') => ({
+    id: 'in' + ++seq,
+    tenant: im,
+    user,
+    chat,
+    text
+  })
   const privateMsg = async (im, text) => {
     bots[im].receive(event(im, text))
     await hub.slots.get(im).b.flush()
@@ -105,10 +111,23 @@ async function fixture(t, defaults = false) {
     return hub.snapshot().rooms.find((r) => r.name === name).id
   }
   t.after(() => {
-    hub.shutdown()
+    if (hub.slots.get('desktop').db.db.isOpen) hub.shutdown()
     rmSync(root, { recursive: true, force: true })
   })
-  return { hub, engine, project, privateMsg, group, event, sent, bind, bots, config, host, paste: () => paste }
+  return {
+    hub,
+    engine,
+    project,
+    privateMsg,
+    group,
+    event,
+    sent,
+    bind,
+    bots,
+    config,
+    host,
+    paste: () => paste
+  }
 }
 test('two private channels can run in parallel, identity, histories and message ids stay separate', async (t) => {
   const { hub, engine, sent, privateMsg } = await fixture(t)
@@ -120,7 +139,8 @@ test('two private channels can run in parallel, identity, histories and message 
   await Promise.all([fs.flush(), wc.flush()])
   assert(
     !sent.some(
-      (s) => (s.im === 'feishu' && s.text.includes('仅企微')) || (s.im === 'wecom' && s.text.includes('仅飞书'))
+      (s) =>
+        (s.im === 'feishu' && s.text.includes('仅企微')) || (s.im === 'wecom' && s.text.includes('仅飞书'))
     )
   )
   const snapshot = hub.snapshot()
@@ -428,6 +448,170 @@ test('team requests and follow-ups remain read-only with both private channels f
   await hub.perform({ op: 'send', path: project, key, text: 'review', write: false })
   assert.equal(engine.calls.at(-1).p.sandboxPolicy.type, 'readOnly')
   engine.finish(b.active.get(1))
+})
+
+const atHour = (h, day = 9) => new Date(2031, 5, day, h, 0)
+const daily = (path) => ({ path, time: '18:00', text: '检查今天的修改和测试', im: 'feishu' })
+async function beginReport(hub, time = atHour(18)) {
+  const done = hub.reports.tick(time)
+  const b = hub.slots.get('desktop').b
+  await b.flush()
+  const active = Array.from(b.active.values())[0]
+  assert(active)
+  return { done, active }
+}
+test('scheduled read-only report uses the configured workspace, final answer and private owner once per day', async (t) => {
+  const { hub, project, engine, sent } = await fixture(t, true)
+  sent.length = 0
+  await hub.perform({ op: 'saveReport', draft: daily(project) })
+  await hub.reports.tick(atHour(17))
+  assert.equal(hub.pool.size, 0)
+  const { done, active } = await beginReport(hub)
+  await hub.reports.tick(atHour(19))
+  assert.equal(hub.pool.size, 1)
+  assert.equal(hub.snapshot().reports[0].status, '生成中')
+  assert.equal(hub.snapshot().rows[0].full, false)
+  const call = engine.calls.find((c) => c.method === 'turn/start').p
+  assert.equal(call.cwd, project)
+  assert.deepEqual(call.sandboxPolicy, { type: 'readOnly', networkAccess: false })
+  assert.match(call.input[0].text, /2031-06-09/)
+  assert.match(call.input[0].text, /检查今天的修改和测试/)
+  await assert.rejects(
+    hub.perform({
+      op: 'send',
+      key: 'desktop:' + active.t.id,
+      path: project,
+      text: '改发其他信息',
+      write: false
+    }),
+    /汇报/
+  )
+  engine.finish(active, '测试完成。token=private123 /Users/alice/file')
+  await done
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].im, 'feishu')
+  assert.equal(sent[0].chat, 'user')
+  assert.match(sent[0].text, /每日汇报.*demo.*2031-06-09/)
+  assert.match(sent[0].text, /测试完成/)
+  assert.doesNotMatch(sent[0].text, /private123|alice/)
+  assert.equal(hub.snapshot().reports[0].status, '已发送')
+  await hub.reports.tick(atHour(22))
+  assert.equal(hub.pool.size, 0)
+  const next = await beginReport(hub, atHour(21, 10))
+  engine.finish(next.active, '明日计划')
+  await next.done
+  assert.equal(sent.length, 2)
+})
+test('offline or conflicting reports wait, and failed delivery is never replayed after restart', async (t) => {
+  const { hub, project, engine, bots, host } = await fixture(t)
+  let attempts = 0
+  hub.reports.save({ ...daily(project), im: 'wecom' }, atHour(17))
+  await hub.perform({ op: 'disconnect', im: 'wecom' })
+  await hub.reports.tick(atHour(18))
+  assert.match(hub.snapshot().reports[0].status, /等待机器人/)
+  await hub.perform({ op: 'reconnect', im: 'wecom' })
+  bots.wecom.broadcast = async () => {
+    attempts++
+    throw Error()
+  }
+  hub.pool.take('writer', project, true)
+  await hub.reports.tick(atHour(19))
+  assert.match(hub.snapshot().reports[0].status, /空闲/)
+  hub.pool.release('writer')
+  const { active, done } = await beginReport(hub, atHour(20))
+  engine.finish(active)
+  await done
+  assert.equal(attempts, 1)
+  assert.match(hub.snapshot().reports[0].status, /未确认/)
+  await hub.perform({ op: 'showTerminal', value: true })
+  hub.shutdown()
+  const restarted = new Hub(host)
+  try {
+    assert.equal(restarted.snapshot().showTerminal, true)
+    await restarted.reports.tick(atHour(23))
+    assert.equal(restarted.snapshot().rows.length, 1)
+    assert.equal(restarted.pool.size, 0)
+  } finally {
+    restarted.shutdown()
+  }
+})
+test('invalid schedules, unpaired bots, stale projects and unapproved destinations are rejected', async (t) => {
+  const { hub, project, host } = await fixture(t)
+  const other = join(project, 'nested')
+  mkdirSync(other)
+  hub.addFolder(other)
+  for (const change of [
+    { text: ' ' },
+    { text: 'A'.repeat(2001) },
+    { time: '24:00' },
+    { time: '8:30' },
+    { im: 'desktop' },
+    { path: other },
+    { path: host.root }
+  ])
+    await assert.rejects(hub.perform({ op: 'saveReport', draft: { ...daily(project), ...change } }))
+  await hub.perform({ op: 'forget', im: 'feishu' })
+  await assert.rejects(hub.perform({ op: 'saveReport', draft: daily(project) }))
+  assert.equal(hub.snapshot().reports.length, 0)
+})
+test('pausing, editing, deleting or replacing a bot during generation prevents delivery', async (t) => {
+  const { hub, project, engine, sent, config } = await fixture(t)
+  sent.length = 0
+  let day = 9
+  for (const op of ['toggleReport', 'saveReport', 'removeReport', 'save']) {
+    const time = atHour(18, day++)
+    if (!hub.snapshot().reports.length) hub.reports.save(daily(project), atHour(12))
+    const id = hub.snapshot().reports[0].id
+    if (!hub.snapshot().reports[0].enabled) hub.reports.toggle(id, true, atHour(12))
+    const { active, done } = await beginReport(hub, time)
+    if (op === 'save') await hub.perform({ ...config.feishu, app: 'cli_654321' })
+    else if (op === 'saveReport') await hub.perform({ op, draft: { ...daily(project), id } })
+    else await hub.perform({ op, id, value: false })
+    engine.finish(active)
+    await done
+    assert.equal(sent.length, 0)
+  }
+  assert.equal(hub.snapshot().reports[0].enabled, false)
+  assert.match(hub.snapshot().reports[0].status, /授权/)
+})
+test('a late save starts tomorrow, interrupted or empty runs send nothing', async (t) => {
+  const { hub, project, engine, sent } = await fixture(t)
+  sent.length = 0
+  hub.reports.save(daily(project), atHour(19))
+  await hub.reports.tick(atHour(20))
+  assert.equal(hub.snapshot().rows.length, 0)
+  const first = await beginReport(hub, atHour(18, 10))
+  engine.emit('disconnected', {})
+  await first.done
+  const second = await beginReport(hub, atHour(18, 11))
+  engine.finish(second.active, '')
+  await second.done
+  assert.equal(sent.length, 0)
+  assert.match(hub.snapshot().reports[0].status, /未发送/)
+})
+test('terminals are opt-in for desktop, bots and schedules, explicit open still works; previews stay local', async (t) => {
+  const { hub, project, engine, sent, host, privateMsg } = await fixture(t)
+  const opened = []
+  host.openTerminal = (task, auto) => opened.push([task.thread, auto])
+  sent.length = 0
+  assert.equal(hub.snapshot().showTerminal, false)
+  const { key } = await hub.perform({ op: 'previewReport', path: project, text: '试跑' })
+  assert.equal(hub.snapshot().rows[0].full, false)
+  assert.equal(opened.length, 0)
+  await hub.perform({ op: 'terminal', key })
+  assert.equal(opened[0][1], false)
+  engine.finish(hub.slots.get('desktop').b.active.get(1))
+  assert.equal(sent.length, 0)
+  await hub.perform({ op: 'showTerminal', value: true })
+  hub.reports.save(daily(project), atHour(17))
+  const { active, done } = await beginReport(hub)
+  assert.deepEqual(opened[1], [active.t.thread, true])
+  engine.finish(active)
+  await done
+  await privateMsg('wecom', '测试')
+  const task = hub.slots.get('wecom').b.active.get(1)
+  assert.deepEqual(opened[2], [task.t.thread, true])
+  engine.finish(task)
 })
 
 test('long histories initially transfer only a page and can be expanded', async (t) => {

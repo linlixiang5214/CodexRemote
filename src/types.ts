@@ -45,7 +45,17 @@ export type RequestItem = {
 export type Route = 'migrate' | 'scan' | 'paste'
 export type LoginAction =
   { op: 'login'; kind: 'local' | 'browser' | 'file' } | { op: 'login'; kind: 'key'; key: string }
+export type ReportDraft = { id?: string; path: string; time: string; im: IM; text: string }
+export type Report = ReportDraft & {
+  id: string
+  enabled: boolean
+  status: string
+  lastDay?: string
+  task: string
+}
 export type Snapshot = {
+  reports: Report[]
+  showTerminal: boolean
   auth?: { source: string; custom: boolean; detail: string }
   previous?: IM[]
   projects: string[]
@@ -60,7 +70,11 @@ export type Snapshot = {
 export type Conversation = { earlier?: boolean; history: Entry[]; progress: string[]; answer: string }
 export type Action =
   | { op: 'folder' | 'check' | 'guide' }
-  | { op: 'startup'; value: boolean }
+  | { op: 'startup' | 'showTerminal'; value: boolean }
+  | { op: 'saveReport'; draft: ReportDraft }
+  | { op: 'toggleReport'; id: string; value: boolean }
+  | { op: 'removeReport'; id: string }
+  | { op: 'previewReport'; path: string; text: string }
   | { op: 'remove'; path: string }
   | LoginAction
   | { op: 'migrateAll' }

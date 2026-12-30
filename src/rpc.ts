@@ -231,7 +231,7 @@ export class RPC extends EventEmitter implements Engine {
       ws.once('error', reject)
     })
     await this.request('initialize', {
-      clientInfo: { name: 'codex_remote', title: 'Codex Remote', version: '2.1.1' },
+      clientInfo: { name: 'codex_remote', title: 'Codex Remote', version: '2.2.0' },
       capabilities: null
     })
     this.send({ method: 'initialized' })

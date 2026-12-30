@@ -6,6 +6,7 @@ import { Notice, Reservations } from './coordination.js'
 import type { Platform } from './platform.js'
 import { Feishu } from './feishu.js'
 import { WeCom } from './wecom.js'
+import { Reports, reportPrompt } from './reports.js'
 import { Board } from './team.js'
 import type { Engine } from './rpc.js'
 import { Store, checkProject, projectName, type Owner, type Task } from './store.js'
@@ -21,8 +22,15 @@ import {
   type Conversation
 } from './types.js'
 
-type Config = { account: string; app: string; secret: string; paths: string[]; enabled: boolean; full: boolean }
-type Settings = { projects: string[]; bots: Partial<Record<IM, Config>> }
+type Config = {
+  account: string
+  app: string
+  secret: string
+  paths: string[]
+  enabled: boolean
+  full: boolean
+}
+type Settings = { showTerminal?: boolean; projects: string[]; bots: Partial<Record<IM, Config>> }
 type Slot = {
   origin: Origin
   account: string
@@ -47,12 +55,13 @@ export interface Host {
   decrypt: (cipher: string) => string
   changed: () => void
   copy: (s: string) => void | Promise<void>
-  openTerminal: (task: Task) => void
+  openTerminal: (task: Task, automatic?: boolean) => void
   createPlatform?: (im: IM, id: string, secret: string, status: (s: string) => void) => Platform
 }
 export class Hub {
   readonly slots = new Map<Origin, Slot>()
   readonly pool = new Reservations()
+  readonly reports: Reports
   readonly board: Board
   readonly settings: Settings
   private publishing = false
@@ -74,12 +83,41 @@ export class Hub {
       this.openSlot(im, c)
       if (c.enabled && !this.host.requireLogin) this.start(im)
     }
+    this.reports = new Reports({
+      root: host.root,
+      db: this.desk,
+      changed: host.changed,
+      target: ({ im, path }) => {
+        const slot = this.slots.get(im)
+        const owner = slot?.db.owner()
+        if (
+          !slot ||
+          !owner?.chat ||
+          slot.origin === 'desktop' ||
+          !slot.b.projects.includes(path) ||
+          !this.settings.projects.includes(path)
+        )
+          return
+        const bot = slot.bot
+        return {
+          account: slot.account,
+          deliver:
+            this.authorized && bot && slot.status === '在线'
+              ? (text: string) => bot.broadcast(owner.chat, text)
+              : undefined
+        }
+      },
+      waiting: (path) =>
+        !this.authorized ? '等待登录' : this.pool.conflict(path, false) ? '等待项目空闲' : '',
+      generate: (path, text) => this.slot('desktop').b.report(path, text)
+    })
   }
   private get authorized() {
     return !this.host.requireLogin || this.login === '已登录'
   }
   get busy() {
     return !!(
+      this.reports.busy ||
       this.publishing ||
       this.accepting.size ||
       this.pool.size ||
@@ -109,11 +147,11 @@ export class Hub {
       (event) => {
         const s = this.slots.get(origin)
         if (!s || s.db !== db) return
-        if (event.startsWith('open:')) {
+        if (event.startsWith('open:') || (this.settings.showTerminal && event.startsWith('auto:'))) {
           const t = db.task(Number(event.slice(5)))
           if (t)
             try {
-              this.host.openTerminal(t)
+              this.host.openTerminal(t, event.startsWith('auto:'))
             } catch {
               this.error = '无法打开终端，请检查项目文件夹和 Codex。'
             }
@@ -245,6 +283,7 @@ export class Hub {
     const slot = this.openSlot(im, config)
     if (owner) slot.db.put('owner', JSON.stringify(owner))
     this.start(im)
+    this.reports.reconcile()
   }
   private channel(im: IM): Channel {
     const s = this.slots.get(im),
@@ -311,6 +350,8 @@ export class Hub {
         }
     }
     return {
+      reports: this.reports.snapshot(),
+      showTerminal: this.settings.showTerminal === true,
       projects: this.settings.projects,
       channels: platforms.map((im) => this.channel(im)),
       rows: rows.sort((a, b) => b.updated - a.updated),
@@ -347,13 +388,40 @@ export class Hub {
     if ('im' in a && !platforms.includes(a.im)) throw new Notice('未知平台。')
     if (
       !this.authorized &&
-      ['save', 'pair', 'reconnect', 'send', 'handoff', 'terminal', 'publish', 'invite', 'confirmRoom'].includes(
-        a.op
-      )
+      [
+        'save',
+        'pair',
+        'reconnect',
+        'previewReport',
+        'send',
+        'handoff',
+        'terminal',
+        'publish',
+        'invite',
+        'confirmRoom'
+      ].includes(a.op)
     )
       throw new Notice('请先登录 Codex。')
     this.error = ''
     switch (a.op) {
+      case 'showTerminal':
+        this.settings.showTerminal = a.value === true
+        this.persist()
+        break
+      case 'saveReport':
+        this.reports.save(a.draft)
+        return { note: '每日汇报已启用。' }
+      case 'toggleReport':
+        this.reports.toggle(a.id, a.value)
+        break
+      case 'removeReport':
+        this.reports.remove(a.id)
+        break
+      case 'previewReport': {
+        const desktop = this.slot('desktop')
+        const id = await desktop.b.desktop(a.path, 0, reportPrompt(a.text, new Date()), false, 'limited')
+        return { key: idOf(desktop, id), note: '仅在桌面生成，不会发送通知。' }
+      }
       case 'save':
         this.save(a)
         return { note: '已保存。连接成功后，在机器人私聊中完成配对。' }
@@ -365,6 +433,7 @@ export class Hub {
         break
       case 'forget':
         this.drop(a.im)
+        this.reports.reconcile()
         break
       case 'pair': {
         const s = this.slot(a.im)
@@ -488,6 +557,7 @@ export class Hub {
     return {}
   }
   shutdown() {
+    this.reports.close()
     for (const s of this.slots.values()) {
       s.bot?.close()
       s.b.detach()

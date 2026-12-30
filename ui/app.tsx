@@ -13,6 +13,7 @@ import {
   CirclePause,
   CircleAlert,
   Clock3,
+  CalendarClock,
   Copy,
   Folder,
   Sparkles,
@@ -54,12 +55,14 @@ import {
   type Snapshot,
   type Conversation,
   type Row,
+  type Report,
+  type ReportDraft,
   type RequestItem
 } from '../src/types'
 import { LoginForm, Assistant, ProjectPicker, BotAccess } from './onboarding'
 import { publicDraft } from './format'
 
-type Tab = '任务' | '团队' | '连接'
+type Tab = '任务' | '每日汇报' | '团队' | '连接'
 type Perform = (a: Action) => ReturnType<DesktopAPI['perform']>
 type DialogState =
   | { type: 'connect'; im: IM; full?: boolean }
@@ -228,9 +231,248 @@ function PaneTitle({ children, action }: { children: ReactNode; action?: ReactNo
     </div>
   )
 }
+function ReportsPage({
+  s,
+  perform,
+  connect,
+  showTask,
+  draft,
+  edit,
+  busy
+}: {
+  s: Snapshot
+  perform: Perform
+  connect: () => void
+  showTask: (key: string) => void
+  draft?: ReportDraft
+  edit: (v?: ReportDraft) => void
+  busy: boolean
+}) {
+  const [deleting, remove] = useState('')
+  const fresh: ReportDraft = {
+    path: s.projects[0] || '',
+    im: 'feishu',
+    time: '18:00',
+    text: '总结今天完成的工作，列出还没解决的问题和明天的优先事项。'
+  }
+  const form = draft || fresh
+  const path = s.projects.includes(form.path) ? form.path : s.projects[0] || ''
+  const eligible = (c: Channel) => c.paired && c.paths.includes(path)
+  const target =
+    s.channels.find((c) => c.im === form.im && eligible(c)) ||
+    (!draft ? s.channels.find(eligible) : undefined)
+  const current = { ...form, path, im: target?.im || form.im }
+  const change = (delta: Partial<ReportDraft>) => edit({ ...current, ...delta })
+  const editing = !!draft || !s.reports.length
+  const save = async () => {
+    const r = await perform({ op: 'saveReport', draft: current })
+    if (!r.error) edit()
+  }
+  const add = async () => {
+    const r = await perform({ op: 'folder' })
+    if (r.key) change({ path: r.key })
+  }
+  return (
+    <main className="settings scroll">
+      <div className="settings-body reports">
+        <div className="drag settings-title">
+          <h1>每日汇报</h1>
+          {!editing && (
+            <button
+              className="primary"
+              onClick={() => {
+                remove('')
+                edit(current)
+              }}
+            >
+              <Plus size={16} />
+              新建汇报
+            </button>
+          )}
+        </div>
+        <p className="hint">Codex 每天只读检查所选工作区，将汇报发到你的机器人私聊。</p>
+        {editing && (
+          <>
+            <h3>
+              {draft?.id ? '编辑计划' : '新建计划'}
+              <button onClick={add}>
+                <FolderPlus size={15} />
+                添加项目
+              </button>
+            </h3>
+            <section className="group report-form">
+              <div className="report-fields">
+                <div className="field">
+                  工作区
+                  {path ? (
+                    <Projects paths={s.projects} project={path} change={(v) => change({ path: v })} />
+                  ) : (
+                    <button className="outline" onClick={add}>
+                      选择本地文件夹
+                    </button>
+                  )}
+                </div>
+                <label className="field">
+                  每天发送时间
+                  <input
+                    type="time"
+                    aria-label="每天发送时间"
+                    required
+                    value={form.time}
+                    onChange={(e) => change({ time: e.target.value })}
+                  />
+                </label>
+              </div>
+              <label className="field">
+                汇报内容
+                <textarea
+                  rows={4}
+                  value={form.text}
+                  maxLength={2000}
+                  placeholder="例如，按模块整理今天的改动、测试结果和待办事项。"
+                  onChange={(e) => change({ text: e.target.value })}
+                />
+              </label>
+              <div className="field">通知平台</div>
+              <div className="destinations" role="radiogroup" aria-label="通知平台">
+                {s.channels.map((c) => (
+                  <label key={c.im} className={target === c ? 'selected' : ''}>
+                    <input
+                      type="radio"
+                      name="platform"
+                      aria-label={names[c.im]}
+                      checked={target === c}
+                      disabled={!eligible(c)}
+                      onChange={() => change({ im: c.im })}
+                    />
+                    <OriginIcon from={c.im} size={18} />
+                    <span>
+                      {names[c.im]}
+                      <small>
+                        {!c.paired
+                          ? '未配对'
+                          : !eligible(c)
+                            ? '未授权工作区'
+                            : c.status === '在线'
+                              ? '个人私聊'
+                              : c.status}
+                      </small>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {!s.channels.every(eligible) && (
+                <p className="hint">
+                  只可选择已配对并授权此项目的机器人。
+                  <button className="subtle" onClick={connect}>
+                    管理连接 <ArrowUpRight size={14} />
+                  </button>
+                </p>
+              )}
+              <div className="report-actions">
+                {draft && <button onClick={() => edit()}>{s.reports.length ? '取消' : '重置'}</button>}
+                <button
+                  className="outline"
+                  disabled={busy || !path || !form.text.trim() || s.login !== '已登录'}
+                  onClick={() => {
+                    edit(current)
+                    void perform({ op: 'previewReport', path, text: form.text })
+                  }}
+                >
+                  仅在桌面试跑
+                </button>
+                <button
+                  className="primary"
+                  disabled={busy || !path || !form.time || !form.text.trim() || !target}
+                  onClick={save}
+                >
+                  保存并启用
+                </button>
+              </div>
+            </section>
+          </>
+        )}
+        {!!s.reports.length && (
+          <>
+            <h3>汇报计划 · {s.reports.length}</h3>
+            {s.reports.map((p) => (
+              <section className="group plan" key={p.id}>
+                <div className="setting">
+                  <i className="square">
+                    <Clock3 size={19} />
+                  </i>
+                  <div>
+                    <strong>每天 {p.time}</strong>
+                    <span title={p.path}>{base(p.path)}</span>
+                    <small>
+                      {names[p.im]}私聊　·　{p.enabled ? '已启用' : '已暂停'}
+                    </small>
+                  </div>
+                  <Toggle
+                    value={p.enabled}
+                    label={'启用 ' + base(p.path) + ' ' + p.time}
+                    change={(value) => perform({ op: 'toggleReport', id: p.id, value })}
+                  />
+                </div>
+                <p>{p.text}</p>
+                <div className="plan-footer">
+                  <span className={/未|失败|变更/.test(p.status) ? 'danger' : 'muted'}>
+                    {p.status ? (p.lastDay ? p.lastDay + ' · ' : '') + p.status : '尚未运行'}
+                  </span>
+                  {p.task && s.rows.some((r) => r.key === p.task) && (
+                    <button className="subtle" onClick={() => showTask(p.task)}>
+                      查看任务
+                    </button>
+                  )}
+                  <div />
+                  {deleting === p.id ? (
+                    <>
+                      <button onClick={() => remove('')}>取消</button>
+                      <button className="danger" onClick={() => perform({ op: 'removeReport', id: p.id })}>
+                        确认删除
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        disabled={!!draft}
+                        onClick={() => edit({ id: p.id, path: p.path, im: p.im, time: p.time, text: p.text })}
+                      >
+                        编辑
+                      </button>
+                      <button
+                        className="icon"
+                        disabled={!!draft}
+                        aria-label="删除汇报"
+                        onClick={() => remove(p.id)}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </section>
+            ))}
+          </>
+        )}
+        <div className="report-note">
+          <Clock3 size={15} />
+          <p>
+            按 Mac
+            本地时间开始生成，完成后发送。每条计划每天最多发送一次。请保持应用运行，关闭窗口不影响汇报。当天错过的计划会在唤醒或重新上线后补跑。
+          </p>
+        </div>
+      </div>
+    </main>
+  )
+}
+
 export function App({ api, demo = false }: { api: DesktopAPI; demo?: boolean }) {
   const [state, set] = useState<Snapshot>(),
-    [tab, switchTab] = useState<Tab>(demo && location.hash === '#setup' ? '连接' : '任务')
+    [tab, switchTab] = useState<Tab>(
+      demo && location.hash === '#setup' ? '连接' : demo && location.hash === '#reports' ? '每日汇报' : '任务'
+    )
+  const [draft, edit] = useState<ReportDraft>()
   const [current, select] = useState(''),
     [chosen, choose] = useState(0),
     [path, setPath] = useState('')
@@ -403,11 +645,12 @@ export function App({ api, demo = false }: { api: DesktopAPI; demo?: boolean }) 
   }
   return (
     <div
+      data-dirty={!!draft}
       className={
         'shell ' +
         (demo ? 'demo ' : '') +
         (expanded ? 'show-detail ' : '') +
-        (tab === '连接' ? 'connections' : '') +
+        (tab === '连接' || tab === '每日汇报' ? 'connections' : '') +
         (tab === '任务' && !s.rows.length ? ' first-run' : '')
       }
     >
@@ -432,6 +675,7 @@ export function App({ api, demo = false }: { api: DesktopAPI; demo?: boolean }) 
         <nav>
           {nav('任务', Inbox, nLive)}
           {nav('团队', Users, pending)}
+          {nav('每日汇报', CalendarClock)}
           {nav('连接', Plug)}
         </nav>
         <div className="folders">
@@ -466,7 +710,7 @@ export function App({ api, demo = false }: { api: DesktopAPI; demo?: boolean }) 
           <button className="guide" onClick={() => perform({ op: 'guide' })}>
             <CircleHelp size={15} />
             {demo ? '演示说明' : '使用说明'}
-            <small>{demo ? '离线演示' : '2.1.1'}</small>
+            <small>{demo ? '离线演示' : '2.2.0'}</small>
           </button>
         </div>
       </aside>
@@ -560,6 +804,7 @@ export function App({ api, demo = false }: { api: DesktopAPI; demo?: boolean }) 
                 row={row}
                 c={conversation}
                 earlier={() => resizeHistory((n) => Math.min(60, n + 12))}
+                report={s.reports.find((p) => p.task === row.key)}
                 busy={busy}
                 perform={perform}
                 team={linked ? roomName(linked.room) : ''}
@@ -717,6 +962,17 @@ export function App({ api, demo = false }: { api: DesktopAPI; demo?: boolean }) 
             )}
           </main>
         </>
+      )}
+      {tab === '每日汇报' && (
+        <ReportsPage
+          s={s}
+          perform={perform}
+          connect={() => page('连接')}
+          showTask={showTask}
+          draft={draft}
+          edit={edit}
+          busy={busy}
+        />
       )}
       {tab === '连接' && <Connections state={s} perform={perform} open={open} add={add} />}
       {dialog?.type === 'login' ? (
@@ -901,6 +1157,7 @@ function Composer({ row, channels = [], paths, initial, busy, perform }: Compose
 }
 function Thread({
   earlier,
+  report,
   row,
   c,
   busy,
@@ -910,6 +1167,7 @@ function Thread({
   team
 }: {
   earlier: () => void
+  report?: Report
   row: Row
   c: Conversation
   busy: boolean
@@ -1009,7 +1267,12 @@ function Thread({
       <div className="compose-box">
         <Composer paths={[row.path]} initial={row.path} row={row} busy={busy} perform={perform} />
         <div className="privacy">
-          {team ? (
+          {report ? (
+            <>
+              <OriginIcon from={report.im} size={12} />
+              每日汇报 · {names[report.im]}私聊 · {report.status}，后续回复仅在桌面可见
+            </>
+          ) : team ? (
             <>
               <Users size={12} />
               {team} 仅可查状态及已分享内容
@@ -1081,6 +1344,16 @@ function Connections({
             >
               <RefreshCw size={16} />
             </button>
+          </div>
+          <div className="setting">
+            <div>
+              任务开始时显示终端<small>默认在后台运行，随时可在任务中手动打开终端。</small>
+            </div>
+            <Toggle
+              value={s.showTerminal}
+              label="任务开始时显示终端"
+              change={(value) => perform({ op: 'showTerminal', value })}
+            />
           </div>
           <div className="setting">
             <div>登录 Mac 后启动</div>
@@ -1166,7 +1439,9 @@ function Connections({
                       title="先验证登录，调用一次 Codex 选择接入方式，仅传入平台类型和有无旧配置。"
                       onClick={() =>
                         open(
-                          s.login === '已登录' ? { type: 'assistant', im: c.im } : { type: 'login', next: c.im }
+                          s.login === '已登录'
+                            ? { type: 'assistant', im: c.im }
+                            : { type: 'login', next: c.im }
                         )
                       }
                     >
@@ -1351,7 +1626,13 @@ function Dialogs({ state: s, data: d, perform, busy, close, connect }: DProps) {
             onChange={(e) => credential(e.target.value)}
           />
         </label>
-        <ProjectPicker projects={s.projects} paths={paths} assign={assign} perform={perform} report={report} />
+        <ProjectPicker
+          projects={s.projects}
+          paths={paths}
+          assign={assign}
+          perform={perform}
+          report={report}
+        />
         <BotAccess full={full} change={access} />
         {app !== config.app && config.app && (
           <p className="error">更换 ID 后需重新配对，旧会话将留在原数据文件中。</p>
@@ -1377,7 +1658,15 @@ function Dialogs({ state: s, data: d, perform, busy, close, connect }: DProps) {
       </>,
       '开始执行',
       () =>
-        run({ op: 'send', room: d.ticket.room, ticket: d.ticket.id, key: '', path, text: value, write: false }),
+        run({
+          op: 'send',
+          room: d.ticket.room,
+          ticket: d.ticket.id,
+          key: '',
+          path,
+          text: value,
+          write: false
+        }),
       !value.trim() || !path
     )
   if (d.type === 'share') {
@@ -1472,7 +1761,8 @@ function Dialogs({ state: s, data: d, perform, busy, close, connect }: DProps) {
       )}
     </>,
     hand ? '确认接续' : '复制群指令',
-    () => run(d.type === 'handoff' ? { op: 'handoff', im, key: d.row.key } : { op: 'invite', im, name: value }),
+    () =>
+      run(d.type === 'handoff' ? { op: 'handoff', im, key: d.row.key } : { op: 'invite', im, name: value }),
     !hand && !value.trim()
   )
 }

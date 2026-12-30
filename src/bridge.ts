@@ -47,6 +47,7 @@ export interface Transport {
 }
 type Active = {
   t: Task
+  report?: (result: string) => void
   transcript?: string
   choice: Choice
   turn: string
@@ -99,7 +100,13 @@ function exportFile(t: Task, name: string) {
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const st = fstatSync(fd)
-    if (!st.isFile() || st.nlink !== 1 || st.size > 20 * 1024 * 1024 || !st.size || realpathSync(file) !== file)
+    if (
+      !st.isFile() ||
+      st.nlink !== 1 ||
+      st.size > 20 * 1024 * 1024 ||
+      !st.size ||
+      realpathSync(file) !== file
+    )
       throw Error()
     return readFileSync(fd)
   } finally {
@@ -560,7 +567,12 @@ export class Bridge {
             (u.modelContextWindow ? '，窗口 ' + u.modelContextWindow : '')
         )
     }
-    if (method === 'item/completed' && p.item?.type === 'agentMessage' && p.item.phase !== 'commentary')
+    if (
+      method === 'item/completed' &&
+      p.item?.type === 'agentMessage' &&
+      p.item.phase !== 'commentary' &&
+      (!a.report || !p.item.phase || p.item.phase === 'final_answer')
+    )
       a.answer = p.item.text
     if (a.progress.event(method, p)) {
       if (method !== 'item/agentMessage/delta') this.status('tasks')
@@ -584,6 +596,7 @@ export class Bridge {
     this.db.put('last:' + a.t.id, a.progress.elapsed + ' · ' + a.progress.tools + ' 项操作')
     const s = scrub(answer)
     this.db.entry(a.t.id, state === '已完成' ? 'answer' : 'notice', 'codex', s)
+    a.report?.(state === '已完成' && a.answer.trim() ? s.slice(0, 32000) : '')
     a.answer = s.slice(0, 9800) + (s.length > 9800 ? '\n（回答较长，完整内容请在 Mac 终端查看）' : '')
     this.publish(a, true)
     this.refreshDirectory(a.t)
@@ -816,7 +829,9 @@ export class Bridge {
       const aborted = new Promise<never>((_, reject) =>
         abort.signal.addEventListener('abort', () => reject(new VoiceIssue('timeout')), { once: true })
       )
-      r.text = validateText(await Promise.race([this.transport.transcribe!(mid, voice, abort.signal), aborted]))
+      r.text = validateText(
+        await Promise.race([this.transport.transcribe!(mid, voice, abort.signal), aborted])
+      )
     } catch (e) {
       error = e instanceof VoiceIssue ? e.message : new VoiceIssue('failed').message
     } finally {
@@ -844,7 +859,8 @@ export class Bridge {
     compact = false,
     image?: string,
     recording?: Recording,
-    desktop = false
+    desktop = false,
+    report?: (result: string) => void
   ) {
     const reject = (message: string) => {
       if (desktop) throw new Notice(message)
@@ -865,6 +881,7 @@ export class Bridge {
     if (image) input.push({ type: 'image', url: image })
     const existing = this.active.get(t.id)
     if (existing) {
+      if (existing.report) return reject('自动汇报期间无法补充要求。')
       if (write || compact || existing.compact || existing.write || !existing.turn)
         return reject('请等本轮结束，或先 /stop ' + t.id)
       await this.engine.call('turn/steer', { threadId: t.thread, expectedTurnId: existing.turn, input })
@@ -928,6 +945,7 @@ export class Bridge {
     ticker.unref()
     const a: Active = {
       t,
+      report,
       choice,
       turn: '',
       progress,
@@ -1009,6 +1027,18 @@ export class Bridge {
       return t.id
     })
   }
+  report(project: string, text: string) {
+    return this.schedule(async () => {
+      if (this.channel !== 'desktop' || !this.validate(project)) throw new Notice('工作区不可用，未发送')
+      const t = await this.create(project, undefined, 'limited')
+      let complete!: (value: string) => void
+      const promise = new Promise<string>((resolve) => {
+        complete = resolve
+      })
+      await this.run(t, text, false, false, undefined, undefined, true, complete)
+      return { id: t.id, result: promise }
+    })
+  }
   stopFromDesktop(id: number) {
     return this.schedule(async () => {
       const recording = this.recordings.get(id)
@@ -1062,7 +1092,8 @@ export class Bridge {
     }
     if (!e.chat) return
     if (!o) {
-      if (!this.pair || Date.now() > this.expires || this.failures >= 10 || !e.text.startsWith('/bind ')) return
+      if (!this.pair || Date.now() > this.expires || this.failures >= 10 || !e.text.startsWith('/bind '))
+        return
       if (e.text.trim() !== '/bind ' + this.pair) {
         this.failures++
         return
@@ -1107,7 +1138,8 @@ export class Bridge {
     if (this.transport.plain && text.startsWith('继续 ')) text = text.slice(3).trim()
     if (!e.origin && !e.menu && !e.thread && !room) this.markMain(e.id)
     if (text.length > 12000) return this.say('请将指令缩短至 12000 个字符以内。', scopeTask)
-    if (text === '/help' || text.startsWith('/bind ') || text === '帮助') return this.say(this.guide, scopeTask)
+    if (text === '/help' || text.startsWith('/bind ') || text === '帮助')
+      return this.say(this.guide, scopeTask)
     if ((e.ref || e.root) && !scoped && !ref && !text.startsWith('/'))
       return this.say('未找到被引用的任务，请用 #编号 加内容指定。')
     if (text.toLowerCase() === 'clear' || text === '清空') text = '/clear'

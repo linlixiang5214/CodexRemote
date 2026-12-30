@@ -17,7 +17,7 @@ delete config.devDependencies
 writeFileSync(join(dir, 'package.json'), JSON.stringify({ ...config, productName: 'Codex Remote 2' }))
 for (const name of readdirSync('dist')) {
   if (
-    !/^(?:app|auth|setup|bridge|coordination|feishu|hub|legacy|main|models|platform|progress|rpc|store|team|types|voice|wecom)\.js$|^(?:preload\.cjs|main\.css|tray\.png|index\.html)$/.test(
+    !/^(?:app|auth|setup|bridge|coordination|feishu|hub|legacy|main|models|platform|progress|reports|rpc|store|team|types|voice|wecom)\.js$|^(?:preload\.cjs|main\.css|tray\.png|index\.html)$/.test(
       name
     )
   )

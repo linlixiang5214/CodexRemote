@@ -337,6 +337,7 @@ async function command(a: Action) {
         'pair',
         'handoff',
         'send',
+        'previewReport',
         'terminal',
         'invite'
       ].includes(a.op)
@@ -501,8 +502,17 @@ function createWindow() {
   void win.loadURL(page)
 }
 let idleSince = 0
+let retryLoginAt = 0
 function maintain() {
   if (leaving || changing) return
+  if (hub.login === '验证失败' && Date.now() >= retryLoginAt && hub.reports.enabled) {
+    retryLoginAt = Date.now() + 5 * 60000
+    void check()
+  }
+  void hub.reports.tick().catch(() => {
+    hub.error = '无法执行每日汇报，请检查本地数据。'
+    changed()
+  })
   if (!engine.endpoint || hub.busy || [...terminals.keys()].some(attached)) idleSince = 0
   else if (!idleSince) idleSince = Date.now()
   else if (Date.now() - Math.max(idleSince, engine.lastUsed) >= 180000) {
@@ -573,7 +583,7 @@ else {
     if (leaving) return
     if (
       !leaving &&
-      hub?.pool.size &&
+      (hub?.pool.size || hub?.reports.busy) &&
       dialog.showMessageBoxSync({
         message: '仍有任务在执行，确定停止并退出？',
         buttons: ['继续运行', '停止并退出'],

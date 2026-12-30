@@ -7,6 +7,8 @@ const at = (minutes: number) => start - minutes * 60000
 const paths = ['/Demo/产品文档', '/Demo/移动端', '/Demo/官网']
 const names = ['产品文档', '移动端', '官网']
 const state: Snapshot = {
+  reports: [],
+  showTerminal: false,
   projects: paths,
   channels: [
     {
@@ -44,7 +46,11 @@ const state: Snapshot = {
       state: '待处理',
       updated: at(1),
       posts: [
-        { kind: '群提交', body: '根据本周的变更，整理一份 Android 端回归清单，标明建议的验证顺序。', ts: at(1) }
+        {
+          kind: '群提交',
+          body: '根据本周的变更，整理一份 Android 端回归清单，标明建议的验证顺序。',
+          ts: at(1)
+        }
       ]
     },
     {
@@ -98,7 +104,14 @@ function add(
     history: [{ role: 'user', source: from, body: ask, task: n, id: 1, ts: at(age + 4) }]
   }
   if (answer)
-    histories[key].history.push({ role: 'answer', source: 'codex', body: answer, task: n, id: 2, ts: at(age) })
+    histories[key].history.push({
+      role: 'answer',
+      source: 'codex',
+      body: answer,
+      task: n,
+      id: 2,
+      ts: at(age)
+    })
   return key
 }
 add(
@@ -162,6 +175,33 @@ const api: DesktopAPI = {
     const note = '离线演示 · 所有操作仅在本页模拟'
     const row = 'key' in a ? state.rows.find((t) => t.key === a.key) : undefined
     switch (a.op) {
+      case 'showTerminal':
+        state.showTerminal = a.value
+        break
+      case 'saveReport': {
+        const p = { ...a.draft, id: a.draft.id || String(Date.now()), enabled: true, status: '', task: '' }
+        state.reports = [p, ...state.reports.filter((item) => item.id !== p.id)]
+        break
+      }
+      case 'removeReport':
+        state.reports = state.reports.filter((item) => item.id !== a.id)
+        break
+      case 'toggleReport':
+        state.reports.find((item) => item.id === a.id)!.enabled = a.value
+        break
+      case 'previewReport': {
+        const key = add(
+          'desktop',
+          state.rows.length + 1,
+          paths.indexOf(a.path),
+          0,
+          '每日汇报 · 试跑',
+          a.text,
+          '**离线示例**\n\n今天更新了验收清单。弱网测试结果仍待确认，建议明天优先复测。'
+        )
+        state.rows.find((item) => item.key === key)!.full = false
+        return { key, note }
+      }
       case 'send': {
         let key = a.key
         const body = '这是离线演示回复。正式版会把此任务交给本机 Codex，并在这里显示进度与结果。'
